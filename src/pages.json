@@ -1,0 +1,131 @@
+{
+	"easycom": {
+		"autoscan": true,
+		"custom": {
+			"^uni-(.*)": "@dcloudio/uni-ui/lib/uni-$1/uni-$1.vue"
+		}
+	},
+	"pages": [
+		{
+			"path": "pages/home/index",
+			"style": {
+				"navigationBarTitleText": "首页"
+			}
+		},
+		{
+			"path": "pages/mall/index",
+			"style": {
+				"navigationBarTitleText": "商城"
+			}
+		},
+		{
+			"path": "pages/consult/index",
+			"style": {
+				"navigationBarTitleText": "咨询"
+			}
+		},
+		{
+			"path": "pages/profile/index",
+			"style": {
+				"navigationBarTitleText": "我的"
+			}
+		},
+		{
+			"path": "pages/login/bind",
+			"style": {
+				"navigationBarTitleText": "账号绑定"
+			}
+		},
+		{
+			"path": "pages/login/invite",
+			"style": {
+				"navigationBarTitleText": "邀请码绑定"
+			}
+		},
+		{
+			"path": "pages/purchase/request",
+			"style": {
+				"navigationBarTitleText": "采购申请"
+			}
+		},
+		{
+			"path": "pages/purchase/list",
+			"style": {
+				"navigationBarTitleText": "我的申请"
+			}
+		},
+		{
+			"path": "pages/purchase/detail",
+			"style": {
+				"navigationBarTitleText": "申请详情"
+			}
+		},
+		{
+			"path": "pages/purchase/approve-list",
+			"style": {
+				"navigationBarTitleText": "采购审批"
+			}
+		},
+		{
+			"path": "pages/inbound/register",
+			"style": {
+				"navigationBarTitleText": "入库登记"
+			}
+		},
+		{
+			"path": "pages/outbound/register",
+			"style": {
+				"navigationBarTitleText": "出库登记"
+			}
+		},
+		{
+			"path": "pages/admin/tenant-list",
+			"style": {
+				"navigationBarTitleText": "租户管理"
+			}
+		},
+		{
+			"path": "pages/admin/user-list",
+			"style": {
+				"navigationBarTitleText": "用户管理"
+			}
+		}
+	],
+	"tabBar": {
+		"color": "#666666",
+		"selectedColor": "#007AFF",
+		"backgroundColor": "#FFFFFF",
+		"borderStyle": "black",
+		"list": [
+			{
+				"pagePath": "pages/home/index",
+				"text": "首页",
+				"iconPath": "static/tab-home.png",
+				"selectedIconPath": "static/tab-home-active.png"
+			},
+			{
+				"pagePath": "pages/mall/index",
+				"text": "商城",
+				"iconPath": "static/tab-mall.png",
+				"selectedIconPath": "static/tab-mall-active.png"
+			},
+			{
+				"pagePath": "pages/consult/index",
+				"text": "咨询",
+				"iconPath": "static/tab-consult.png",
+				"selectedIconPath": "static/tab-consult-active.png"
+			},
+			{
+				"pagePath": "pages/profile/index",
+				"text": "我的",
+				"iconPath": "static/tab-profile.png",
+				"selectedIconPath": "static/tab-profile-active.png"
+			}
+		]
+	},
+	"globalStyle": {
+		"navigationBarTextStyle": "black",
+		"navigationBarBackgroundColor": "#FFFFFF",
+		"backgroundColor": "#F5F7FA"
+	}
+}
