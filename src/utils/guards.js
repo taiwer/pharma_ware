@@ -3,7 +3,7 @@ import { ROLES } from './constants';
 
 const roleAccessMap = {
     'pages/admin/tenant-list': [ROLES.SUPER_ADMIN],
-    'pages/admin/user-list': [ROLES.TENANT_ADMIN],
+    'pages/admin/user-list': [ROLES.TENANT_ADMIN, ROLES.SUPER_ADMIN],
     'pages/purchase/approve-list': [ROLES.TENANT_ADMIN]
 };
 

@@ -40,7 +40,7 @@ INSERT INTO invite_codes (
 VALUES (
   NULL,
   'super_admin',
-  'SUPERADMIN2026',
+  'SUPERBENXU2026',
   DATE_ADD(NOW(), INTERVAL 3650 DAY),
   NULL,
   1,

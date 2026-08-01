@@ -1,4 +1,4 @@
-# pharma_ware — 医药仓库管理小程序
+# 本旭生物进出库管理
 
 UniApp 前端 + Node.js/Express 后端 + MySQL 8 多租户仓库管理系统，支持微信小程序及 H5。
 

@@ -21,7 +21,7 @@
 		{
 			"path": "pages/consult/index",
 			"style": {
-				"navigationBarTitleText": "咨询"
+				"navigationBarTitleText": "资讯"
 			}
 		},
 		{
@@ -111,7 +111,7 @@
 			},
 			{
 				"pagePath": "pages/consult/index",
-				"text": "咨询",
+				"text": "资讯",
 				"iconPath": "static/tab-consult.png",
 				"selectedIconPath": "static/tab-consult-active.png"
 			},

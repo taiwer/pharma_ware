@@ -101,7 +101,8 @@ async function loginByCode(code) {
 
 async function buildSessionByOpenid(openid) {
     const [rows] = await pool.query(
-        `SELECT u.*, t.tenant_name, t.contact_phone, t.status AS tenant_status
+        `SELECT u.*, t.tenant_name, t.contact_phone, t.status AS tenant_status,
+        (SELECT invite_code FROM invite_codes i WHERE i.tenant_id = u.tenant_id AND i.role = 'regular_user' LIMIT 1) AS tenant_invite_code
      FROM users u
      LEFT JOIN tenants t ON t.tenant_id = u.tenant_id
      WHERE u.openid = ? AND u.is_deleted = 0 AND u.status = 1
@@ -135,7 +136,8 @@ async function buildSessionByOpenid(openid) {
                 tenant_id: user.tenant_id,
                 tenant_name: user.tenant_name,
                 contact_phone: user.contact_phone,
-                status: user.tenant_status
+                status: user.tenant_status,
+                invite_code: user.tenant_invite_code
             }
             : null
     };
@@ -150,6 +152,10 @@ app.post('/api/auth/login', async (req, res) => {
         const session = await buildSessionByOpenid(loginOpenid);
         if (!session) {
             return ok(res, { needBind: true, openid: loginOpenid }, '未绑定，请先绑定账号');
+        }
+
+        if (session.tenantInfo && session.tenantInfo.status === 0 && session.currentRole !== 'super_admin') {
+            return fail(res, '您所在的租户已被停用，暂无法登录。');
         }
 
         return ok(res, session, '登录成功');
@@ -175,8 +181,9 @@ app.post('/api/auth/check-phone', async (req, res) => {
 app.post('/api/auth/bind', async (req, res) => {
     const conn = await pool.getConnection();
     try {
-        const { phone, invite_code, openid } = req.body || {};
+        let { phone, invite_code, openid } = req.body || {};
         if (!phone || !openid) return fail(res, '参数不完整');
+        if (invite_code) invite_code = invite_code.toString().trim();
 
         await conn.beginTransaction();
 
@@ -188,28 +195,29 @@ app.post('/api/auth/bind', async (req, res) => {
         if (sameUserRows.length > 0) {
             await conn.commit();
             const session = await buildSessionByOpenid(openid);
-            return ok(res, session, '登录成功');
+            return ok(res, session, 200);
         }
 
-        // If phone already exists (different openid or no openid), transfer openid to this account
+        // If phone already exists (different openid or no openid), transfer openid
         const [existingRows] = await conn.query(
             `SELECT user_id FROM users WHERE phone = ? AND is_deleted = 0 LIMIT 1`,
             [phone]
         );
         if (existingRows.length > 0) {
-            // Clear this openid from whichever user currently owns it
+            const targetUserId = existingRows[0].user_id;
+            // Unbind openid elsewhere
             await conn.query(
-                `UPDATE users SET openid = NULL, updated_at = NOW() WHERE openid = ? AND is_deleted = 0`,
+                `UPDATE users SET openid = NULL, updated_at = NOW() WHERE openid = ?`,
                 [openid]
             );
-            // Bind openid to the target phone's user row
+            // Bind here
             await conn.query(
-                `UPDATE users SET openid = ?, updated_at = NOW() WHERE phone = ? AND is_deleted = 0`,
-                [openid, phone]
+                `UPDATE users SET openid = ?, updated_at = NOW() WHERE user_id = ?`,
+                [openid, targetUserId]
             );
             await conn.commit();
             const session = await buildSessionByOpenid(openid);
-            return ok(res, session, '登录成功');
+            return ok(res, session, 200);
         }
 
         if (!invite_code) {
@@ -234,9 +242,9 @@ app.post('/api/auth/bind', async (req, res) => {
 
         const invite = invRows[0];
 
-        // Clear this openid from any existing user before inserting the new one
+        // Clear this openid from ALL rows (including soft-deleted) to avoid unique key conflict
         await conn.query(
-            `UPDATE users SET openid = NULL, updated_at = NOW() WHERE openid = ? AND is_deleted = 0`,
+            `UPDATE users SET openid = NULL, updated_at = NOW() WHERE openid = ?`,
             [openid]
         );
 
@@ -247,11 +255,24 @@ app.post('/api/auth/bind', async (req, res) => {
             [invite.tenant_id, openid, phone, `用户${phone.slice(-4)}`, invite.role]
         );
 
-        await conn.query(`UPDATE invite_codes SET used_by = ? WHERE code_id = ?`, [userInsert.insertId, invite.code_id]);
+        if (invite.role !== 'regular_user') {
+            await conn.query(`UPDATE invite_codes SET used_by = ? WHERE code_id = ?`, [userInsert.insertId, invite.code_id]);
+            if (invite.role === 'tenant_admin' && invite.tenant_id) {
+                // 如果超管创建租户时未预留联系电话，则默认将首次激活管理码的人的手机号回填给租户信息
+                await conn.query(
+                    `UPDATE tenants SET contact_phone = ? WHERE tenant_id = ? AND (contact_phone IS NULL OR contact_phone = '')`,
+                    [phone, invite.tenant_id]
+                );
+            }
+        }
 
         await conn.commit();
 
         const session = await buildSessionByOpenid(openid);
+        if (session.tenantInfo && session.tenantInfo.status === 0 && session.currentRole !== 'super_admin') {
+            return fail(res, '您所在的租户已被停用，暂无法登录。');
+        }
+
         return ok(res, session, '绑定成功');
     } catch (e) {
         await conn.rollback();
@@ -263,37 +284,91 @@ app.post('/api/auth/bind', async (req, res) => {
 
 app.get('/api/tenant/list', auth(), requireRole(['super_admin']), async (req, res) => {
     const [rows] = await pool.query(
-        `SELECT tenant_id, tenant_name, contact_phone, status, created_by, created_at, updated_at
-     FROM tenants WHERE is_deleted = 0 ORDER BY tenant_id DESC`
+        `SELECT t.tenant_id, t.tenant_name, t.status, t.created_by, t.created_at, t.updated_at,
+          (SELECT invite_code FROM invite_codes i WHERE i.tenant_id = t.tenant_id AND i.role = 'regular_user' LIMIT 1) AS invite_code,
+          (SELECT invite_code FROM invite_codes i WHERE i.tenant_id = t.tenant_id AND i.role = 'tenant_admin' ORDER BY i.code_id DESC LIMIT 1) AS admin_invite_code,
+          (SELECT used_by FROM invite_codes i WHERE i.tenant_id = t.tenant_id AND i.role = 'tenant_admin' ORDER BY i.code_id DESC LIMIT 1) AS admin_invite_used_by,
+          COALESCE(
+              NULLIF(t.contact_phone, ''),
+              (SELECT u.phone FROM users u WHERE u.user_id = (SELECT used_by FROM invite_codes i WHERE i.tenant_id = t.tenant_id AND i.role = 'tenant_admin' ORDER BY i.code_id DESC LIMIT 1))
+          ) AS contact_phone,
+          (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.tenant_id AND u.is_deleted = 0) AS user_count,
+          (SELECT MAX(updated_at) FROM users u WHERE u.tenant_id = t.tenant_id AND u.is_deleted = 0) AS last_active_time
+     FROM tenants t WHERE t.is_deleted = 0 ORDER BY t.tenant_id DESC`
     );
     ok(res, rows);
+});
+
+app.post('/api/tenant/update', auth(), requireRole(['super_admin']), async (req, res) => {
+    const { tenant_id, tenant_name, contact_phone, status } = req.body || {};
+    if (!tenant_id || !tenant_name) return fail(res, '缺少必要信息');
+    await pool.query(
+        `UPDATE tenants SET tenant_name = ?, contact_phone = ?, status = ?, updated_at = NOW() WHERE tenant_id = ?`,
+        [tenant_name, contact_phone || null, status !== undefined ? status : 1, tenant_id]
+    );
+    ok(res, null, '修改成功');
+});
+
+app.post('/api/tenant/delete', auth(), requireRole(['super_admin']), async (req, res) => {
+    const { tenant_id, super_admin_code } = req.body || {};
+    if (!tenant_id) return fail(res, '缺少租户信息');
+    if (!super_admin_code) return fail(res, '请输入超管码以确认删除');
+
+    // 严校验超管码
+    const [codes] = await pool.query(`SELECT * FROM invite_codes WHERE role = 'super_admin' AND invite_code = ? LIMIT 1`, [super_admin_code]);
+    if (codes.length === 0) return fail(res, '超管码验证失败，无法删除');
+
+    const conn = await pool.getConnection();
+    try {
+        await conn.beginTransaction();
+        await conn.query(`UPDATE tenants SET is_deleted = 1, updated_at = NOW() WHERE tenant_id = ?`, [tenant_id]);
+        await conn.query(`UPDATE users SET is_deleted = 1 WHERE tenant_id = ?`, [tenant_id]);
+        await conn.query(`UPDATE invite_codes SET expire_at = NOW() WHERE tenant_id = ?`, [tenant_id]);
+        await conn.commit();
+        ok(res, null, '删除成功');
+    } catch (e) {
+        await conn.rollback();
+        fail(res, e.message, 500);
+    } finally {
+        conn.release();
+    }
 });
 
 app.post('/api/tenant/create', auth(), requireRole(['super_admin']), async (req, res) => {
     const conn = await pool.getConnection();
     try {
         const { tenant_name, contact_phone } = req.body || {};
-        if (!tenant_name || !contact_phone) return fail(res, '参数不完整');
+        if (!tenant_name) return fail(res, '请填写租户名称');
 
         await conn.beginTransaction();
         const [result] = await conn.query(
             `INSERT INTO tenants (tenant_name, contact_phone, status, created_by, created_at, updated_at, is_deleted)
        VALUES (?, ?, 1, ?, NOW(), NOW(), 0)`,
-            [tenant_name, contact_phone, req.user.user_id]
+            [tenant_name, contact_phone || null, req.user.user_id]
         );
 
-        const inviteCode = `TA_${uuidv4().replace(/-/g, '').slice(0, 10)}`;
+        // 生成针对租户管理员的临时邀请码（7天过期并核销）
+        const adminInviteCode = `TA_${uuidv4().replace(/-/g, '').slice(0, 10)}`;
         await conn.query(
             `INSERT INTO invite_codes (tenant_id, role, invite_code, expire_at, used_by, created_by, created_at)
        VALUES (?, 'tenant_admin', ?, DATE_ADD(NOW(), INTERVAL 7 DAY), NULL, ?, NOW())`,
-            [result.insertId, inviteCode, req.user.user_id]
+            [result.insertId, adminInviteCode, req.user.user_id]
+        );
+
+        // 生成针对该租户普通用户的永久邀请码（永不过期、不核销）
+        const regularInviteCode = `C_${uuidv4().replace(/-/g, '').slice(0, 6).toUpperCase()}`;
+        await conn.query(
+            `INSERT INTO invite_codes (tenant_id, role, invite_code, expire_at, used_by, created_by, created_at)
+       VALUES (?, 'regular_user', ?, NULL, NULL, ?, NOW())`,
+            [result.insertId, regularInviteCode, req.user.user_id]
         );
 
         await conn.commit();
         ok(res, {
             tenant_id: result.insertId,
-            invite_code: inviteCode,
-            invite_link: `/pages/login/invite?code=${inviteCode}&role=tenant_admin&tenant_name=${encodeURIComponent(tenant_name)}`
+            invite_code: adminInviteCode,
+            regular_code: regularInviteCode,
+            invite_link: `/pages/login/invite?code=${adminInviteCode}&role=tenant_admin&tenant_name=${encodeURIComponent(tenant_name)}`
         }, '创建成功');
     } catch (e) {
         await conn.rollback();
@@ -303,15 +378,60 @@ app.post('/api/tenant/create', auth(), requireRole(['super_admin']), async (req,
     }
 });
 
-app.get('/api/user/list', auth(), requireRole(['tenant_admin']), async (req, res) => {
+app.get('/api/user/list', auth(), requireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+    const targetTenantId = req.user.role === 'super_admin' && req.query.tenant_id ? req.query.tenant_id : req.user.tenant_id;
+    if (!targetTenantId) return fail(res, '缺少租户信息');
+
     const [rows] = await pool.query(
         `SELECT user_id, tenant_id, openid, phone, real_name, role, avatar_url, status, bind_at, created_at
      FROM users
      WHERE tenant_id = ? AND is_deleted = 0
      ORDER BY user_id DESC`,
-        [req.user.tenant_id]
+        [targetTenantId]
     );
     ok(res, rows);
+});
+
+app.post('/api/user/update', auth(), requireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+    const { user_id, real_name, status } = req.body || {};
+    if (!user_id || !real_name) return fail(res, '参数不完整');
+
+    // Prevent modifying other tenants' users or super_admin
+    const [rows] = await pool.query(
+        `SELECT role FROM users WHERE user_id = ? AND (tenant_id = ? OR ?) AND is_deleted = 0 LIMIT 1`,
+        [user_id, req.user.tenant_id, req.user.role === 'super_admin']
+    );
+    if (!rows.length || rows[0].role === 'super_admin') {
+        return fail(res, '用户不存在或无权限编辑该用户', 403);
+    }
+
+    await pool.query(
+        `UPDATE users SET real_name = ?, status = ?, updated_at = NOW() WHERE user_id = ?`,
+        [real_name, status === undefined ? 1 : status, user_id]
+    );
+    ok(res, null, '修改成功');
+});
+
+app.post('/api/user/delete', auth(), requireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+    const { user_id } = req.body || {};
+    if (!user_id) return fail(res, '参数不完整');
+
+    const [rows] = await pool.query(
+        `SELECT role FROM users WHERE user_id = ? AND (tenant_id = ? OR ?) AND is_deleted = 0 LIMIT 1`,
+        [user_id, req.user.tenant_id, req.user.role === 'super_admin']
+    );
+    if (!rows.length || rows[0].role === 'super_admin') {
+        return fail(res, '用户不存在或无权限删除该用户', 403);
+    }
+    if (user_id === req.user.user_id) {
+        return fail(res, '不能删除自己', 400);
+    }
+
+    await pool.query(
+        `UPDATE users SET is_deleted = 1, updated_at = NOW() WHERE user_id = ?`,
+        [user_id]
+    );
+    ok(res, null, '删除成功');
 });
 
 app.post('/api/invite/generate', auth(), async (req, res) => {
@@ -579,3 +699,14 @@ async function startServer() {
 }
 
 startServer();
+
+app.post('/api/user/update-profile', auth(), async (req, res) => {
+    const { real_name } = req.body || {};
+    if (!real_name) return fail(res, '昵称不能为空');
+
+    await pool.query(
+        `UPDATE users SET real_name = ?, updated_at = NOW() WHERE user_id = ?`,
+        [real_name, req.user.user_id]
+    );
+    ok(res, null, '修改成功');
+});

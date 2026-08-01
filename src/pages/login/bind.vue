@@ -20,7 +20,12 @@
       </view>
       <view v-if="phoneExists !== true" class="field">
         <view class="label">邀请码</view>
-        <input v-model="form.invite_code" class="input" placeholder="请输入邀请码" />
+        <input 
+          v-model="form.invite_code" 
+          class="input" 
+          placeholder="请输入邀请码"
+          :disabled="hasKnownCode"
+        />
       </view>
       <button class="primary-btn" @click="onSubmit">
         {{ phoneExists === true ? '直接登录' : '确认绑定' }}
@@ -44,10 +49,12 @@ const form = reactive({
 
 const phoneExists = ref(null);   // null=未查询, true=已存在, false=新用户
 const phoneChecking = ref(false);
+const hasKnownCode = ref(false);
 
 onLoad((query) => {
   if (query.invite_code) {
     form.invite_code = query.invite_code;
+    hasKnownCode.value = true;
   }
 });
 

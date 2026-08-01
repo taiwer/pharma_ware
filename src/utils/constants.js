@@ -8,7 +8,8 @@ API_BASE_URL = '';
 // #ifdef MP-WEIXIN
 // In production, call wx.setStorageSync('api_base_url', 'https://your-domain.com') at startup.
 // Defaults to localhost for local development in WeChat DevTools.
-API_BASE_URL = uni.getStorageSync('api_base_url') || 'http://127.0.0.1:3000';
+API_BASE_URL = 'http://8.153.93.25:13000';
+// uni.getStorageSync('api_base_url') || 'http://8.153.93.25:13000';
 // #endif
 
 export { API_BASE_URL };

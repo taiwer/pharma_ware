@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS tenants (
 CREATE TABLE IF NOT EXISTS users (
   user_id BIGINT PRIMARY KEY AUTO_INCREMENT,
   tenant_id BIGINT NULL,
-  openid VARCHAR(80) NOT NULL,
+  openid VARCHAR(80) NULL,             -- 可为 NULL，允许切换绑定账号
   phone VARCHAR(20),
   real_name VARCHAR(50),
   role ENUM('super_admin', 'tenant_admin', 'regular_user') NOT NULL,

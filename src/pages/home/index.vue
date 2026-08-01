@@ -1,5 +1,8 @@
 <template>
   <view class="page">
+    <view class="brand-header">
+      <text class="brand-name">进出库管理系统</text>
+    </view>
     <view class="card">
       <view class="search-row">
         <input
@@ -90,6 +93,7 @@
       </view>
     </view>
 
+    <view class="footer-support">上海本旭生物提供技术支持</view>
     <view class="placeholder" />
   </view>
 </template>
@@ -133,8 +137,43 @@ const formatTime = (t) => t ? String(t).replace('T', ' ').slice(0, 19) : '-';
 </script>
 
 <style scoped>
+.brand-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 32rpx 0 24rpx;
+}
+.brand-name {
+  font-size: 48rpx;
+  font-weight: 700;
+  color: #007AFF;
+  letter-spacing: 4rpx;
+}
+.brand-sub {
+  font-size: 24rpx;
+  color: #8C8C9E;
+  margin-top: 6rpx;
+  letter-spacing: 2rpx;
+}
+.footer-support {
+  position: fixed;
+  bottom: 40rpx;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  font-size: 24rpx;
+  color: #c0c0c0;
+  letter-spacing: 1rpx;
+  pointer-events: none;
+  z-index: 10;
+}
 .page {
   padding: 24rpx;
+  padding-bottom: 120rpx; /* Prevent content from being covered */
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
 }
 .search-row {
   display: flex;
